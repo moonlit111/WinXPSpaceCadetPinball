@@ -1,0 +1,19 @@
+3D Pinball for Windows - Space Cadet
+====================================
+
+This web build uses the MIT-licensed SpaceCadetPinball reverse-engineered
+source port by Andrey Muzychenko and contributors.
+
+Project source:
+https://github.com/k4zmu2a/SpaceCadetPinball
+
+WebAssembly build used by this page:
+https://github.com/alula/SpaceCadetPinball/tree/gh-pages
+
+The visual, sound, and table data package is distributed as part of that
+upstream web build. This page adds a Windows XP Luna-style shell and input
+hints around the original runtime.
+
+The source archive supplied with this project is represented under
+assets/source/. It includes the original project icons, splash bitmap,
+PB_MSGFT.bin data, macOS icon, and screenshots.
