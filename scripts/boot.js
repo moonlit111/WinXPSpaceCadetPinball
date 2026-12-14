@@ -1,7 +1,7 @@
 'use strict';
 
 // Reuse the original package as-is. The offsets come from its original loader.
-const pinballBuild = 'xp-menu-2';
+const pinballBuild = 'xp-volume-1';
 const canvas = document.getElementById('canvas');
 const loading = document.getElementById('loading-panel');
 const message = document.getElementById('loading-message');
@@ -42,6 +42,9 @@ var Module = {
       Module.removeRunDependency('table');
     }).catch(loadingFailed);
   }],
+  onAudioReady() {
+    document.dispatchEvent(new Event('audio-ready'));
+  },
   onTableReady() {
     document.title = '3D 弹球 - 太空军校生';
     loading.hidden = true;

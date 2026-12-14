@@ -125,10 +125,18 @@ index a092d93..dc548dd 100644
  
  void high_score::RenderHighScoreDialog()
 diff --git a/SpaceCadetPinball/midi.cpp b/SpaceCadetPinball/midi.cpp
-index db29d69..24aef42 100644
+index db29d69..4be399a 100644
 --- a/SpaceCadetPinball/midi.cpp
 +++ b/SpaceCadetPinball/midi.cpp
-@@ -21,7 +21,7 @@ void midi::sdl_audio_callback(void* data, Uint8 *stream, int len)
+@@ -10,6 +10,7 @@
+ #endif
+ 
+ midi_song midi::currentMidi = {false};
++int midi::musicGain = 10000;
+ 
+ #ifdef MUSIC_TSF
+ tml_message* midi::currentMessage = nullptr;
+@@ -21,7 +22,7 @@ void midi::sdl_audio_callback(void* data, Uint8 *stream, int len)
  {
  	memset(stream, 0, len);
  		
@@ -137,7 +145,22 @@ index db29d69..24aef42 100644
  		return;
  	}
  
-@@ -124,6 +124,10 @@ int midi::music_stop()
+@@ -60,8 +61,12 @@ void midi::sdl_audio_callback(void* data, Uint8 *stream, int len)
+ 			}
+ 		}
+ 
+-		// Render the block of audio samples in float format
+-		tsf_render_short(tsfSynth, (short*)stream, SampleBlock, 0);
++		// Keep the song moving even at zero volume, so unmuting resumes in time.
++		auto samples = reinterpret_cast<short*>(stream);
++		tsf_render_short(tsfSynth, samples, SampleBlock, 0);
++		if (musicGain != 10000)
++			for (int i = 0; i < 2 * SampleBlock; ++i)
++				samples[i] = static_cast<short>(samples[i] * musicGain / 10000);
+ 	}
+ }
+ #endif
+@@ -124,6 +129,10 @@ int midi::music_stop()
  
  #ifdef MUSIC_SDL
  	return Mix_HaltMusic();
@@ -148,6 +171,18 @@ index db29d69..24aef42 100644
  #else
  	return 0;
  #endif
+diff --git a/SpaceCadetPinball/midi.h b/SpaceCadetPinball/midi.h
+index 39e4292..07baa90 100644
+--- a/SpaceCadetPinball/midi.h
++++ b/SpaceCadetPinball/midi.h
+@@ -104,6 +104,7 @@ struct midi_song
+ class midi
+ {
+ public:
++	static int musicGain; // 0..10000, master percent times music percent
+ 	static int play_pb_theme(int flag);
+ 	static int music_stop();
+ 	static int music_init();
 diff --git a/SpaceCadetPinball/options.cpp b/SpaceCadetPinball/options.cpp
 index 99704d2..2bdb4ff 100644
 --- a/SpaceCadetPinball/options.cpp
@@ -170,10 +205,10 @@ index 99704d2..2bdb4ff 100644
  	case Menu1::Full_Screen:
 diff --git a/SpaceCadetPinball/web.cpp b/SpaceCadetPinball/web.cpp
 new file mode 100644
-index 0000000..28bca20
+index 0000000..d8607b1
 --- /dev/null
 +++ b/SpaceCadetPinball/web.cpp
-@@ -0,0 +1,106 @@
+@@ -0,0 +1,126 @@
 +#include "pch.h"
 +#include <emscripten.h>
 +#include "winmain.h"
@@ -183,9 +218,29 @@ index 0000000..28bca20
 +#include "TPinballTable.h"
 +#include "TPlunger.h"
 +#include "TBall.h"
++#include "TFlipper.h"
++#include "loader.h"
 +
 +// Keep the web menu and the game in sync even when the game changes mode by itself.
 +extern "C" {
++EMSCRIPTEN_KEEPALIVE void xp_set_volume(int master, int effects, int music)
++{
++    // SDL_mixer applies its master gain to effect channels only. The MIDI
++    // synthesizer supplies its own samples before these channels are mixed.
++    auto percent = [](int n) { return std::max(0, std::min(100, n)); };
++    const int level = percent(master);
++    Mix_MasterVolume((level * percent(effects) * MIX_MAX_VOLUME + 5000) / 10000);
++    midi::musicGain = level * percent(music);
++}
++EMSCRIPTEN_KEEPALIVE void xp_volume_dialog(int open)
++{
++    winmain::adjustingVolume = open != 0;
++}
++EMSCRIPTEN_KEEPALIVE void xp_preview_sound()
++{
++    if (winmain::adjustingVolume && options::Options.Sounds)
++        loader::play_sound(pb::MainTable->FlipperL->HardHitSoundId);
++}
 +EMSCRIPTEN_KEEPALIVE int xp_state()
 +{
 +    if (!pb::MainTable) return 0;
@@ -281,10 +336,18 @@ index 0000000..28bca20
 +}
 +}
 diff --git a/SpaceCadetPinball/winmain.cpp b/SpaceCadetPinball/winmain.cpp
-index 4f78055..1670c5f 100644
+index 4f78055..25e1f1f 100644
 --- a/SpaceCadetPinball/winmain.cpp
 +++ b/SpaceCadetPinball/winmain.cpp
-@@ -53,16 +53,10 @@ static bool loop_stop = false;
+@@ -27,6 +27,7 @@ int winmain::activated;
+ int winmain::DispFrameRate = 0;
+ int winmain::DispGRhistory = 0;
+ int winmain::single_step = 0;
++bool winmain::adjustingVolume = false;
+ int winmain::has_focus = 1;
+ int winmain::last_mouse_x;
+ int winmain::last_mouse_y;
+@@ -53,16 +54,10 @@ static bool loop_stop = false;
  void run_loop(std::function<void()> fn)
  {
  #ifdef __EMSCRIPTEN__
@@ -305,7 +368,7 @@ index 4f78055..1670c5f 100644
  #else
  	while (!loop_stop)
  	{
-@@ -80,6 +74,7 @@ int winmain::WinMain(LPCSTR lpCmdLine)
+@@ -80,6 +75,7 @@ int winmain::WinMain(LPCSTR lpCmdLine)
  
  	// SDL init
  	SDL_SetMainReady();
@@ -313,7 +376,7 @@ index 4f78055..1670c5f 100644
  	if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO | SDL_INIT_TIMER | SDL_INIT_EVENTS) < 0)
  	{
  		SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Could not initialize SDL2", SDL_GetError(), nullptr);
-@@ -109,8 +104,8 @@ int winmain::WinMain(LPCSTR lpCmdLine)
+@@ -109,8 +105,8 @@ int winmain::WinMain(LPCSTR lpCmdLine)
  	SDL_Window *window = SDL_CreateWindow(
  		pinball::get_rc_string(38, 0),
  		SDL_WINDOWPOS_UNDEFINED, SDL_WINDOWPOS_UNDEFINED,
@@ -324,7 +387,7 @@ index 4f78055..1670c5f 100644
  	MainWindow = window;
  	if (!window)
  	{
-@@ -134,17 +129,14 @@ int winmain::WinMain(LPCSTR lpCmdLine)
+@@ -134,17 +130,14 @@ int winmain::WinMain(LPCSTR lpCmdLine)
  	// ImGui init
  	IMGUI_CHECKVERSION();
  	ImGui::CreateContext();
@@ -344,7 +407,16 @@ index 4f78055..1670c5f 100644
  
  	// PB init from message handler
  	{
-@@ -195,9 +187,8 @@ int winmain::WinMain(LPCSTR lpCmdLine)
+@@ -159,6 +152,8 @@ int winmain::WinMain(LPCSTR lpCmdLine)
+ 		if (!pinball::quickFlag && !midi::music_init())
+ 			options::Options.Music = 0;
+ 
++		// Set saved gains before any intro sounds can play.
++		EM_ASM({ Module["onAudioReady"](); });
+ 		if (pb::init())
+ 		{
+ 			SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Could not load game data",
+@@ -195,9 +190,8 @@ int winmain::WinMain(LPCSTR lpCmdLine)
  
  	auto frameStart = Clock::now();
  	double frameDuration = TargetFrameTime.count(), UpdateToFrameCounter = 0;
@@ -355,7 +427,17 @@ index 4f78055..1670c5f 100644
  		if (DispFrameRate)
  		{
  			auto curTime = Clock::now();
-@@ -280,18 +271,15 @@ int winmain::WinMain(LPCSTR lpCmdLine)
+@@ -258,7 +252,8 @@ int winmain::WinMain(LPCSTR lpCmdLine)
+ 				pb::ballset(last_mouse_x - x, y - last_mouse_y);
+ 				SDL_WarpMouseInWindow(window, last_mouse_x, last_mouse_y);
+ 			}
+-			if (!single_step)
++			// Freeze the table while adjusting volume, leaving the mixer running.
++			if (!single_step && !adjustingVolume)
+ 			{
+ 				auto deltaT = static_cast<int>(frameDuration);
+ 				frameDuration -= deltaT;
+@@ -280,18 +275,15 @@ int winmain::WinMain(LPCSTR lpCmdLine)
  			if (UpdateToFrameCounter >= UpdateToFrameRatio)
  			{
  				UpdateToFrameCounter -= UpdateToFrameRatio;
@@ -380,7 +462,7 @@ index 4f78055..1670c5f 100644
  				frameCounter++;
  			}
  
-@@ -303,21 +291,8 @@ int winmain::WinMain(LPCSTR lpCmdLine)
+@@ -303,21 +295,8 @@ int winmain::WinMain(LPCSTR lpCmdLine)
  			}
  
  			auto updateEnd = Clock::now();
@@ -404,7 +486,7 @@ index 4f78055..1670c5f 100644
  			// Limit duration to 2 * target time
  			frameDuration = std::min(frameDuration + DurationMs(frameEnd - frameStart).count(),
  			                         2 * TargetFrameTime.count());
-@@ -331,7 +306,6 @@ int winmain::WinMain(LPCSTR lpCmdLine)
+@@ -331,7 +310,6 @@ int winmain::WinMain(LPCSTR lpCmdLine)
  	midi::music_shutdown();
  	pb::uninit();
  	Sound::Close();
@@ -412,7 +494,7 @@ index 4f78055..1670c5f 100644
  	ImGui_ImplSDL2_Shutdown();
  	SDL_DestroyRenderer(renderer);
  	SDL_DestroyWindow(window);
-@@ -542,37 +516,6 @@ void winmain::RenderUi()
+@@ -542,37 +520,6 @@ void winmain::RenderUi()
  
  int winmain::event_handler(const SDL_Event *event)
  {
@@ -450,7 +532,7 @@ index 4f78055..1670c5f 100644
  	switch (event->type)
  	{
  	case SDL_QUIT:
-@@ -699,7 +642,7 @@ int winmain::event_handler(const SDL_Event *event)
+@@ -699,7 +646,7 @@ int winmain::event_handler(const SDL_Event *event)
  		case SDL_WINDOWEVENT_TAKE_FOCUS:
  		case SDL_WINDOWEVENT_SHOWN:
  			activated = 1;
@@ -459,3 +541,15 @@ index 4f78055..1670c5f 100644
  			if (options::Options.Music && !single_step)
  				midi::play_pb_theme(0);
  			no_time_loss = 1;
+diff --git a/SpaceCadetPinball/winmain.h b/SpaceCadetPinball/winmain.h
+index f40f42d..6b50375 100644
+--- a/SpaceCadetPinball/winmain.h
++++ b/SpaceCadetPinball/winmain.h
+@@ -42,6 +42,7 @@ class winmain
+ public:
+ 	static std::string DatFileName;
+ 	static int single_step;
++	static bool adjustingVolume;
+ 	static SDL_Window* MainWindow;
+ 	static SDL_Renderer* Renderer;
+ 	static ImGuiIO* ImIO;

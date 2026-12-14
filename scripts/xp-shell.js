@@ -24,6 +24,12 @@
   const storageKey = 'pinball-xp-v1';
   let pref = {};
   try { pref = JSON.parse(localStorage.getItem(storageKey)) || {}; } catch {}
+  const channels = ['master', 'effects', 'music'];
+  const volume = {};
+  for (const channel of channels) {
+    const value = pref.volume?.[channel];
+    volume[channel] = Number.isInteger(value) ? Math.min(100, Math.max(0, value)) : 100;
+  }
   let bindings = Array.isArray(pref.keys) && pref.keys.length === 6 && new Set(pref.keys).size === 6 &&
     pref.keys.every(k => Object.hasOwn(keyNames, k)) ? pref.keys : defaults;
   let ready = false, autoLaunch = false, autoResume = false, resumeOnRestore = false;
@@ -45,7 +51,7 @@
     })).filter(row => row.score > 0);
   }
   function save() {
-    pref = {keys: bindings, sound: !!(state() & 2), music: !!(state() & 4),
+    pref = {volume, keys: bindings, sound: !!(state() & 2), music: !!(state() & 4),
       players: state() >> 8, scores: scores(), scale: pref.scale, pixelated: !!pref.pixelated};
     try { localStorage.setItem(storageKey, JSON.stringify(pref)); }
     catch { storageFailed = true; notify('浏览器未允许保存，仅本次有效'); }
@@ -79,13 +85,13 @@
       put($('#pause-label'), flags & 1 ? '继续游戏' : '暂停游戏');
       put($('#player-count'), (flags >> 8) + ' 人');
     }
-    const status = (flags & 1) ? '已暂停，按 F3 继续' :
-      (flags & 8) ? '演示中，按 F2 开始新游戏' :
-      !(flags & 16) ? '游戏结束，按 F2 再来一局' :
+    const status = (flags & 1) ? '已暂停' :
+      (flags & 8) ? '演示中' :
+      !(flags & 16) ? '游戏结束' :
       autoLaunch ? '球到位后将自动发射' :
       serving ? '正在准备弹球…' :
-      pressedHas(2) ? '正在蓄力，松开发射' :
-      '按住 ' + keyNames[bindings[2]] + ' 蓄力，松开发射';
+      pressedHas(2) ? '正在蓄力…' :
+      '游戏中';
     put($('#runtime-status'), performance.now() < noticeUntil ? notice : status);
     put($('#player-status'), '玩家 ' + Module._xp_player() + ' / ' + Module._xp_players());
   }
@@ -124,11 +130,11 @@
     button.onclick = () => act(name);
   });
 
-  function showDialog(title, html, onSubmit, extra, ok = '确定') {
+  function showDialog(title, html, onSubmit, extra, ok = '确定', previewAudio = false) {
     showMenu(null);
     if (!dialog.open) {
       releaseAll();
-      autoResume = !paused();
+      autoResume = !previewAudio && !paused();
       if (autoResume) Module._xp_command(commands.pause);
     }
     put($('#dialog-title'), title);
@@ -234,6 +240,64 @@
       $('#bindings').append(wrapper);
     });
   }
+  function applyVolume(levels) {
+    Module._xp_set_volume(levels.master, levels.effects, levels.music);
+  }
+  // Apply saved levels before the first sound and respect both on/off switches.
+  document.addEventListener('audio-ready', () => {
+    applyVolume({...volume, effects: pref.sound === false ? 0 : volume.effects,
+      music: pref.music === false ? 0 : volume.music});
+  }, {once: true});
+
+  function chooseVolume() {
+    const draft = {...volume};
+    const names = {master: '总音量', effects: '音效', music: '音乐'};
+    const muted = [];
+    if (!(state() & 2)) muted.push('音效');
+    if (!(state() & 4)) muted.push('音乐');
+    const rows = channels.map(key =>
+      '<div class="volume-row"><label for="volume-' + key + '">' + names[key] + '</label>' +
+      '<input type="range" id="volume-' + key + '" min="0" max="100" step="1">' +
+      '<output for="volume-' + key + '"></output></div>').join('');
+    function refresh() {
+      for (const key of channels) {
+        const slider = $('#volume-' + key);
+        slider.value = draft[key];
+        slider.nextElementSibling.value = draft[key] + '%';
+        slider.setAttribute('aria-valuetext', draft[key] + '%');
+      }
+      applyVolume(draft);
+    }
+    showDialog('音量', '<fieldset class="volume-controls"><legend>音量调节</legend>' + rows +
+      '</fieldset><div class="volume-preview"><button type="button" class="xp-button" id="preview-sound">试听音效</button>' +
+      '<span id="volume-note"></span></div>', () => {
+        Object.assign(volume, draft);
+        put($('#volume-level'), volume.master + '%');
+        save();
+      }, {label: '恢复默认', action() {
+        for (const key of channels) draft[key] = 100;
+        refresh();
+      }}, '确定', true);
+    Module._xp_volume_dialog(1);
+    // Closing via Escape, Cancel or the title bar discards unsaved changes.
+    dialog.addEventListener('close', () => {
+      applyVolume(volume);
+      Module._xp_volume_dialog(0);
+    }, {once: true});
+    for (const key of channels) {
+      const slider = $('#volume-' + key);
+      slider.oninput = () => {
+        draft[key] = slider.valueAsNumber;
+        refresh();
+      };
+    }
+    $('#preview-sound').disabled = !(state() & 2);
+    $('#preview-sound').onclick = () => Module._xp_preview_sound();
+    put($('#volume-note'), muted.length ? muted.join('和') + '已在选项中关闭。' :
+      paused() ? '游戏暂停中，继续后播放音乐。' : '');
+    refresh();
+    $('#volume-master').focus();
+  }
   function chooseDisplay() {
     showDialog('显示设置', '<fieldset><legend>窗口中的球台</legend><label>大小<select id="scale">' +
       '<option value="auto">自动适应</option><option value="original">原始大小 (600 × 416)</option>' +
@@ -254,7 +318,7 @@
       '<p><b>' + keys[0] + '</b> 和 <b>' + keys[1] + '</b> 控制左右挡板。' +
       '依次用 <b>' + keys.slice(3).join('、') + '</b> 晃动左侧、右侧和底部。频繁晃动会触发倾斜警告。</p>' +
       '<p>也可以按住鼠标左键或右键操作挡板，用中键发射。触屏可按住球台下方的按钮。</p>' +
-      '<p>F3 暂停或继续　F4 全屏　F5 声音<br>F6 音乐　F8 自定义按键</p>');
+      '<p>F3 暂停或继续　F4 全屏　F5 音效<br>F6 音乐　F8 自定义按键</p>');
   }
   function act(action) {
     showMenu(null);
@@ -273,14 +337,14 @@
       if (action === 'music' || action === 'sound') {
         save();
         const on = state() & (action === 'music' ? 4 : 2);
-        notify((action === 'music' ? '音乐' : '声音') + (on ? '已开启' : '已关闭'));
+        notify((action === 'music' ? '音乐' : '音效') + (on ? '已开启' : '已关闭'));
       }
       sync();
       return;
     }
     switch (action) {
       case 'fullscreen':
-        if (document.fullscreenElement) document.exitFullscreen().catch(() => notify('请按 Esc 退出全屏'));
+        if (document.fullscreenElement) document.exitFullscreen().catch(() => notify('无法退出全屏'));
         else if (fullscreenFallback) maximize();
         else if (!document.fullscreenEnabled) fitWindow();
         else document.documentElement.requestFullscreen().catch(fitWindow);
@@ -288,6 +352,7 @@
       case 'high-scores': showScores(); break;
       case 'players': choosePlayers(); break;
       case 'keys': chooseKeys(); break;
+      case 'volume': chooseVolume(); break;
       case 'display': chooseDisplay(); break;
       case 'controls': help(); break;
       case 'about':
@@ -447,6 +512,8 @@
     for (const name of ['music', 'sound']) {
       if (pref[name] === false && state() & (name === 'music' ? 4 : 2)) Module._xp_command(commands[name]);
     }
+    applyVolume(volume);
+    put($('#volume-level'), volume.master + '%');
     if (Array.isArray(pref.scores)) {
       for (const row of pref.scores.slice(0, 5)) if (row) addScore(row.score, row.name);
     }
@@ -456,7 +523,7 @@
     else focusTable();
     sync();
     setInterval(() => {
-      if (autoLaunch && !paused() && !Module._xp_serving()) {
+      if (autoLaunch && !dialog.open && !paused() && !Module._xp_serving()) {
         autoLaunch = false;
         if (state() & 16) Module._xp_command(commands['launch-ball']);
       }

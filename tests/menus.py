@@ -23,6 +23,22 @@ with sync_playwright() as playwright:
         page.click(f'[data-action="{action}"]')
 
     wait_ready()
+    assert not page.is_visible('.control-strip')
+    assert not page.locator('kbd, #status-copy').count()
+    menu('options', 'volume')
+    ticks = page.evaluate('Module._xp_time()')
+    for key, level in [('master', '70'), ('music', '0'), ('effects', '40')]:
+        page.fill('#volume-' + key, level)
+        assert page.inner_text(f'output[for="volume-{key}"]') == level + '%'
+    page.click('#preview-sound')
+    assert page.evaluate('Module._xp_time()') == ticks
+    page.click('#confirm')
+    page.wait_for_function('t => Module._xp_time() > t', arg=ticks)
+    menu('options', 'volume')
+    page.click('#extra')
+    assert page.input_value('#volume-master') == '100'
+    page.keyboard.press('Escape')
+    page.wait_for_selector('dialog[open]', state='hidden')
     menu('game', 'launch-ball')
     page.wait_for_function('Module._xp_speed() > 25')
     menu('game', 'pause')
@@ -61,6 +77,11 @@ with sync_playwright() as playwright:
     assert page.evaluate('Module._xp_players()') == 3
     assert page.evaluate('Module._xp_best(0)') == 1200
     assert page.evaluate('Module.UTF8ToString(Module._xp_name(0))') == '玩家一'
+    menu('options', 'volume')
+    assert page.input_value('#volume-master') == '70'
+    assert page.input_value('#volume-music') == '0'
+    assert page.input_value('#volume-effects') == '40'
+    page.click('#cancel')
     assert not errors, errors
     print('Menu tests passed')
     browser.close()

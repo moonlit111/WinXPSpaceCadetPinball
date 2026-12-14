@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <title>3D 弹球 - 太空军校生</title>
   <link rel="icon" href="assets/source/Icon_192x192.png">
-  <link rel="stylesheet" href="styles/xp.css?v=xp-menu-2">
+  <link rel="stylesheet" href="styles/xp.css?v=xp-volume-1">
 </head>
 <body>
   <div class="desktop">
@@ -41,7 +41,8 @@
             <button data-action="fullscreen" aria-pressed="false">全屏<span>F4</span></button>
             <button data-action="players">选择玩家人数…<span id="player-count">1 人</span></button>
             <hr>
-            <button data-action="sound" aria-pressed="false">声音<span>F5</span></button>
+            <button data-action="volume">音量…<span id="volume-level">100%</span></button>
+            <button data-action="sound" aria-pressed="false">音效<span>F5</span></button>
             <button data-action="music" aria-pressed="false">音乐<span>F6</span></button>
             <hr>
             <button data-action="keys">玩家控制…<span>F8</span></button>
@@ -69,15 +70,13 @@
         </div>
       </main>
       <div class="control-strip">
-        <button data-control="0"><kbd data-key="0">Z</kbd>左挡板</button>
-        <button data-control="2"><kbd data-key="2">Space</kbd>蓄力发射</button>
-        <button data-control="1"><kbd data-key="1">/</kbd>右挡板</button>
-        <span class="bump">晃动球台 <kbd data-key="3">X</kbd><kbd data-key="4">.</kbd><kbd data-key="5">↑</kbd></span>
+        <button data-control="0">左挡板</button>
+        <button data-control="2">发射弹球</button>
+        <button data-control="1">右挡板</button>
       </div>
       <footer class="xp-statusbar">
         <span id="runtime-status" role="status">正在启动…</span>
         <span id="player-status"></span>
-        <span id="status-copy">F1 帮助</span>
       </footer>
     </section>
     <p class="attribution">
@@ -101,7 +100,7 @@
       </div>
     </form>
   </dialog>
-  <script src="scripts/xp-shell.js?v=xp-menu-2"></script>
-  <script src="scripts/boot.js?v=xp-menu-2"></script>
+  <script src="scripts/xp-shell.js?v=xp-volume-1"></script>
+  <script src="scripts/boot.js?v=xp-volume-1"></script>
 </body>
 </html>
