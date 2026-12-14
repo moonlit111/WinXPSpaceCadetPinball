@@ -4,9 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <title>3D 弹球 - 太空军校生</title>
-  <meta name="description" content="Windows XP Luna 风格的 3D 弹球网页版，运行 SpaceCadetPinball WebAssembly 引擎。">
-  <link rel="icon" type="image/png" sizes="192x192" href="assets/source/Icon_192x192.png">
-  <link rel="stylesheet" href="styles/xp.css">
+  <link rel="icon" href="assets/source/Icon_192x192.png">
+  <link rel="stylesheet" href="styles/xp.css?v=xp-menu-2">
 </head>
 <body>
   <div class="desktop">
@@ -16,160 +15,93 @@
           <img src="assets/source/Icon_16x16.png" alt="" width="16" height="16">
           <span>3D 弹球 - 太空军校生</span>
         </div>
-        <div class="titlebar-controls" aria-label="窗口控制">
+        <div class="titlebar-controls">
           <button class="titlebar-button minimize" type="button" title="最小化" aria-label="最小化"></button>
           <button class="titlebar-button maximize" id="maximize-button" type="button" title="最大化" aria-label="最大化"></button>
           <button class="titlebar-button close" type="button" title="关闭" aria-label="关闭"></button>
         </div>
       </header>
-
       <nav class="xp-menubar" aria-label="游戏菜单">
         <div class="menu-root" data-menu="game">
-          <button class="menu-trigger" type="button">游戏(<u>G</u>)</button>
-          <div class="menu-dropdown">
+          <button class="menu-trigger" aria-expanded="false" aria-controls="game-menu">游戏(<u>G</u>)</button>
+          <div class="menu-dropdown" id="game-menu">
             <button data-action="new-game">新游戏(<u>N</u>)<span>F2</span></button>
-            <button data-action="launch-ball">发射弹球<span>Space</span></button>
-            <button data-action="pause">暂停/继续<span>F3</span></button>
+            <button data-action="launch-ball">发射弹球<span data-key="2">Space</span></button>
+            <button data-action="pause"><b id="pause-label">暂停游戏</b><span>F3</span></button>
             <hr>
-            <button data-action="high-scores">最高分</button>
-            <button data-action="about">关于 3D 弹球</button>
+            <button data-action="high-scores">最高分…</button>
+            <button data-action="demo" aria-pressed="false">演示</button>
+            <hr>
+            <button data-action="exit">退出</button>
           </div>
         </div>
         <div class="menu-root" data-menu="options">
-          <button class="menu-trigger" type="button">选项(<u>O</u>)</button>
-          <div class="menu-dropdown">
-            <button data-action="sound">声音<span>F5</span></button>
-            <button data-action="music">音乐<span>F6</span></button>
-            <button data-action="fullscreen">全屏<span>F4</span></button>
+          <button class="menu-trigger" aria-expanded="false" aria-controls="options-menu">选项(<u>O</u>)</button>
+          <div class="menu-dropdown" id="options-menu">
+            <button data-action="fullscreen" aria-pressed="false">全屏<span>F4</span></button>
+            <button data-action="players">选择玩家人数…<span id="player-count">1 人</span></button>
+            <hr>
+            <button data-action="sound" aria-pressed="false">声音<span>F5</span></button>
+            <button data-action="music" aria-pressed="false">音乐<span>F6</span></button>
+            <hr>
+            <button data-action="keys">玩家控制…<span>F8</span></button>
+            <button data-action="display">显示设置…</button>
           </div>
         </div>
         <div class="menu-root" data-menu="help">
-          <button class="menu-trigger" type="button">帮助(<u>H</u>)</button>
-          <div class="menu-dropdown">
-            <button data-action="controls">操作说明</button>
-            <button data-action="about">关于</button>
+          <button class="menu-trigger" aria-expanded="false" aria-controls="help-menu">帮助(<u>H</u>)</button>
+          <div class="menu-dropdown" id="help-menu">
+            <button data-action="controls">操作说明<span>F1</span></button>
+            <hr>
+            <button data-action="about">关于 3D 弹球…</button>
           </div>
         </div>
-        <span class="menu-spacer"></span>
-        <span class="menu-status" id="runtime-status">正在启动游戏引擎...</span>
       </nav>
-
       <main class="window-body">
-        <section class="loading-panel" id="loading-panel">
-          <img src="assets/source/splash_bitmap.bmp" alt="3D 弹球启动图" width="320" height="222">
-          <div class="loading-copy">
-            <strong>正在加载 3D 弹球</strong>
-            <span id="loading-message">准备 WebAssembly 运行时...</span>
-            <progress id="progress" value="0" max="100"></progress>
-          </div>
-        </section>
-
-        <section class="game-panel" id="game-panel" aria-label="弹球桌面">
-          <div class="game-bezel">
-            <canvas id="canvas" width="600" height="440" class="emscripten" oncontextmenu="event.preventDefault()" tabindex="-1"></canvas>
-          </div>
-          <div class="control-strip">
-            <span class="control-title">键盘操作</span>
-            <span><kbd>Z</kbd> 左挡板</span>
-            <span><kbd>/</kbd> 右挡板</span>
-            <span><kbd>Space</kbd> 发射</span>
-            <span><kbd>X</kbd><kbd>.</kbd><kbd>↑</kbd> 桌面倾斜</span>
-            <span class="control-note">点击弹球桌面后开始操作</span>
-          </div>
-        </section>
+        <div class="game-bezel">
+          <canvas id="canvas" width="600" height="416" tabindex="0" aria-label="弹球桌面"></canvas>
+          <section class="loading-panel" id="loading-panel">
+            <img src="assets/source/splash_bitmap.bmp" alt="3D 弹球启动图">
+            <span id="loading-message" role="status">正在准备球台…</span>
+            <progress id="progress" value="10" max="100"></progress>
+            <button id="retry" class="xp-button" hidden>重新加载</button>
+          </section>
+        </div>
       </main>
-
+      <div class="control-strip">
+        <button data-control="0"><kbd data-key="0">Z</kbd>左挡板</button>
+        <button data-control="2"><kbd data-key="2">Space</kbd>蓄力发射</button>
+        <button data-control="1"><kbd data-key="1">/</kbd>右挡板</button>
+        <span class="bump">晃动球台 <kbd data-key="3">X</kbd><kbd data-key="4">.</kbd><kbd data-key="5">↑</kbd></span>
+      </div>
       <footer class="xp-statusbar">
-        <span class="status-light" aria-hidden="true"></span>
-        <span id="status-copy">引擎来自 SpaceCadetPinball WebAssembly 构建</span>
-        <span class="status-right">WebAssembly · 60 FPS</span>
+        <span id="runtime-status" role="status">正在启动…</span>
+        <span id="player-status"></span>
+        <span id="status-copy">F1 帮助</span>
       </footer>
     </section>
-
     <p class="attribution">
-      资产与源码来源于 <a href="https://github.com/k4zmu2a/SpaceCadetPinball" target="_blank" rel="noreferrer">SpaceCadetPinball</a>，
-      WebAssembly 构建来自 <a href="https://github.com/alula/SpaceCadetPinball/tree/gh-pages" target="_blank" rel="noreferrer">alula/SpaceCadetPinball</a>。
+      <a href="https://github.com/k4zmu2a/SpaceCadetPinball" target="_blank" rel="noreferrer">SpaceCadetPinball</a>
+      · <a href="https://github.com/alula/SpaceCadetPinball" target="_blank" rel="noreferrer">Web 移植与资源</a>
+      · <a href="https://github.com/moonlit111/WinXPSpaceCadetPinball" target="_blank" rel="noreferrer">项目源码</a>
     </p>
+    <button id="restore" class="xp-button" hidden><img src="assets/source/Icon_16x16.png" alt=""> <span>还原 3D 弹球</span></button>
   </div>
-
-  <dialog class="xp-dialog" id="info-dialog">
-    <div class="dialog-titlebar">
-      <span id="dialog-title">关于 3D 弹球</span>
-      <button type="button" class="dialog-close" data-close-dialog aria-label="关闭">×</button>
+  <dialog class="xp-dialog" id="info-dialog" aria-labelledby="dialog-title">
+    <div class="xp-titlebar">
+      <span id="dialog-title"></span>
+      <button type="button" class="titlebar-button close" data-close-dialog aria-label="关闭对话框"></button>
     </div>
-    <div class="dialog-content" id="dialog-content"></div>
-    <div class="dialog-actions">
-      <button type="button" class="xp-button" data-close-dialog>确定</button>
-    </div>
+    <form id="dialog-form">
+      <div class="dialog-content" id="dialog-content"></div>
+      <div class="dialog-actions">
+        <button class="xp-button" type="button" id="extra" hidden></button>
+        <button class="xp-button" type="submit" id="confirm">确定</button>
+        <button class="xp-button" type="button" data-close-dialog id="cancel">取消</button>
+      </div>
+    </form>
   </dialog>
-
-  <script>
-    var statusElement = document.getElementById('loading-message');
-    var progressElement = document.getElementById('progress');
-    var loadingPanel = document.getElementById('loading-panel');
-    var gamePanel = document.getElementById('game-panel');
-    var runtimeStatus = document.getElementById('runtime-status');
-    var statusCopy = document.getElementById('status-copy');
-
-    var Module = {
-      preRun: [],
-      postRun: [],
-      canvas: (function () {
-        var canvas = document.getElementById('canvas');
-        canvas.addEventListener('webglcontextlost', function (event) {
-          event.preventDefault();
-          showRuntimeError('WebGL 上下文丢失，请刷新页面重试。');
-        }, false);
-        return canvas;
-      })(),
-      setStatus: function (text) {
-        if (!text) {
-          loadingPanel.classList.add('loaded');
-          gamePanel.classList.add('ready');
-          document.getElementById('canvas').style.display = ''; 
-          runtimeStatus.textContent = '游戏已就绪';
-          document.title = '3D 弹球 - 太空军校生';
-          statusCopy.textContent = '按 F2 开始新游戏 · F3 暂停/继续';
-          return;
-        }
-        statusElement.textContent = text;
-        runtimeStatus.textContent = text.replace(/\s*\(.*/, '');
-        if (text.indexOf('Downloading') >= 0 || text.indexOf('Preparing') >= 0) {
-          loadingPanel.classList.remove('loaded');
-        }
-      },
-      monitorRunDependencies: function (left) {
-        var total = Math.max(this.totalDependencies || 0, left);
-        this.totalDependencies = total;
-        if (total) {
-          var done = total - left;
-          progressElement.max = total;
-          progressElement.value = done;
-          statusElement.textContent = '正在准备资源 (' + done + '/' + total + ')...';
-        }
-      },
-      totalDependencies: 0,
-      print: function (text) { console.log(text); },
-      printErr: function (text) {
-        console.error(text);
-        if (String(text).toLowerCase().indexOf('exception') >= 0) showRuntimeError('运行时出现错误，请刷新页面重试。');
-      }
-    };
-
-    Module.setStatus('Downloading...');
-    window.onerror = function () {
-      Module.setStatus('Exception thrown, see browser console');
-      Module.setStatus = function (text) { if (text) Module.printErr('[post-exception status] ' + text); };
-    };
-
-    function showRuntimeError(message) {
-      runtimeStatus.textContent = '加载失败';
-      statusElement.textContent = message;
-      loadingPanel.classList.remove('loaded');
-      gamePanel.classList.remove('ready');
-    }
-  </script>
-  <script async src="SpaceCadetPinball.js"></script>
-  <script src="scripts/xp-shell.js"></script>
+  <script src="scripts/xp-shell.js?v=xp-menu-2"></script>
+  <script src="scripts/boot.js?v=xp-menu-2"></script>
 </body>
 </html>

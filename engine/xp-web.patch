@@ -1,0 +1,461 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index fca48f3..8ad534c 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -20,7 +20,7 @@ if(${CMAKE_SYSTEM_NAME} MATCHES "Emscripten")
+         set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} ${USE_FLAGS}")
+         set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} ${USE_FLAGS}")
+         set(CMAKE_EXE_LINKER_FLAGS "${CMAKE_EXE_LINKER_FLAGS} ${USE_FLAGS}")
+-        set(CMAKE_EXECUTABLE_SUFFIX .html)
++        set(CMAKE_EXECUTABLE_SUFFIX .js)
+ 
+         set(SDL2_FOUND TRUE)
+         set(SDL2_INCLUDE_DIR "${EMSCRIPTEN_ROOT_PATH}/system/include/SDL2/")
+@@ -216,11 +216,10 @@ endif()
+ target_link_libraries(SpaceCadetPinball ${SDL2_LIBRARY} ${SDL2_MIXER_LIBRARY})
+ 
+ if(${CMAKE_SYSTEM_NAME} MATCHES "Emscripten")
+-        target_link_libraries(SpaceCadetPinball idbfs.js)
+-        set_target_properties(SpaceCadetPinball PROPERTIES LINK_FLAGS
+-        "-s ALLOW_MEMORY_GROWTH=1 -s FORCE_FILESYSTEM=1 -s DEMANGLE_SUPPORT=1 \
+-        --shell-file ${CMAKE_CURRENT_SOURCE_DIR}/SpaceCadetPinball/emscripten_shell.html \
+-        --preload-file ${CMAKE_CURRENT_SOURCE_DIR}/game_resources@game_resources --bind")
++        target_sources(SpaceCadetPinball PRIVATE SpaceCadetPinball/web.cpp)
++        target_link_options(SpaceCadetPinball PRIVATE
++                -sALLOW_MEMORY_GROWTH=1 -sFORCE_FILESYSTEM=1 -sENVIRONMENT=web
++                -sEXPORTED_RUNTIME_METHODS=FS,ccall,UTF8ToString,addRunDependency,removeRunDependency)
+ endif()
+ 
+ # On Windows, copy DLL to output
+diff --git a/SpaceCadetPinball/TPlunger.cpp b/SpaceCadetPinball/TPlunger.cpp
+index 65b6f27..db48028 100644
+--- a/SpaceCadetPinball/TPlunger.cpp
++++ b/SpaceCadetPinball/TPlunger.cpp
+@@ -36,6 +36,8 @@ TPlunger::TPlunger(TPinballTable* table, int groupIndex) : TCollisionComponent(t
+ 
+ void TPlunger::Collision(TBall* ball, vector_type* nextPosition, vector_type* direction, float coef, TEdgeSegment* edge)
+ {
++	// A newly served ball bounces before coming to rest on the plunger.
++	if (Boost > 0 || ball->Speed < 1.2f) Settling = false;
+ 	if (PinballTable->TiltLockFlag)
+ 		Message(1017, 0.0);
+ 	coef = RandFloat() * Boost * 0.1f + Boost;
+@@ -84,6 +86,7 @@ int TPlunger::Message(int code, float value)
+ 			ball->Position.X = PinballTable->PlungerPositionX;
+ 			ball->Position.Y = PinballTable->PlungerPositionY;
+ 			ball->ActiveFlag = 1;
++			Settling = true;
+ 			PinballTable->BallInSink = 0;
+ 			pb::tilt_no_more();
+ 			control::handler(code, this);
+@@ -103,6 +106,7 @@ int TPlunger::Message(int code, float value)
+ 		break;
+ 	case 1024:
+ 		{
++			Settling = false;
+ 			if (BallFeedTimer_)
+ 				timer::kill(BallFeedTimer_);
+ 			BallFeedTimer_ = 0;
+@@ -133,6 +137,7 @@ int TPlunger::Message(int code, float value)
+ void TPlunger::BallFeedTimer(int timerId, void* caller)
+ {
+ 	auto plunger = static_cast<TPlunger*>(caller);
++	plunger->BallFeedTimer_ = 0;
+ 	plunger->PullbackTimer_ = 0;
+ 	plunger->Message(1015, 0.0);
+ }
+diff --git a/SpaceCadetPinball/TPlunger.h b/SpaceCadetPinball/TPlunger.h
+index 9419239..4dc1bc9 100644
+--- a/SpaceCadetPinball/TPlunger.h
++++ b/SpaceCadetPinball/TPlunger.h
+@@ -17,6 +17,7 @@ public:
+ 
+ 	int PullbackTimer_;
+ 	int BallFeedTimer_;
++	bool Settling = false;
+ 	int MaxPullback;
+ 	int PullbackIncrement;
+ 	float Unknown4F;
+diff --git a/SpaceCadetPinball/high_score.cpp b/SpaceCadetPinball/high_score.cpp
+index a092d93..dc548dd 100644
+--- a/SpaceCadetPinball/high_score.cpp
++++ b/SpaceCadetPinball/high_score.cpp
+@@ -1,3 +1,4 @@
++#include <emscripten.h>
+ #include "pch.h"
+ #include "high_score.h"
+ 
+@@ -97,20 +98,11 @@ int high_score::get_score_position(high_score_struct* table, int score)
+ 
+ int high_score::place_new_score_into(high_score_struct* table, int score, LPSTR scoreStr, int position)
+ {
+-	if (position >= 0)
++	if (position >= 0 && position < 5)
+ 	{
+-		if (position <= 4)
+-		{
+-			high_score_struct* tablePtr = table + 4;
+-			int index = 5 - position;
+-			do
+-			{
+-				--index;
+-				memcpy(tablePtr, &tablePtr[-1], sizeof(high_score_struct));
+-				--tablePtr;
+-			}
+-			while (index);
+-		}
++		// Shift only the rows below the new entry. Never read table[-1].
++		if (position < 4)
++			memmove(table + position + 1, table + position, (4 - position) * sizeof(*table));
+ 		high_score_struct* posTable = &table[position];
+ 		posTable->Score = score;
+ 		if (strlen(scoreStr) >= 31)
+@@ -131,12 +123,7 @@ void high_score::show_high_score_dialog(high_score_struct* table)
+ 
+ void high_score::show_and_set_high_score_dialog(high_score_struct* table, int score, int pos, LPCSTR defaultName)
+ {
+-	dlg_position = pos;
+-	dlg_score = score;
+-	dlg_hst = table;
+-	dlg_enter_name = 1;
+-	strncpy(default_name, defaultName, sizeof default_name - 1);
+-	ShowDialog = true;
++	EM_ASM({ Module["onNewScore"]($0, UTF8ToString($1)); }, score, defaultName);
+ }
+ 
+ void high_score::RenderHighScoreDialog()
+diff --git a/SpaceCadetPinball/midi.cpp b/SpaceCadetPinball/midi.cpp
+index db29d69..24aef42 100644
+--- a/SpaceCadetPinball/midi.cpp
++++ b/SpaceCadetPinball/midi.cpp
+@@ -21,7 +21,7 @@ void midi::sdl_audio_callback(void* data, Uint8 *stream, int len)
+ {
+ 	memset(stream, 0, len);
+ 		
+-	if (tsfSynth == nullptr) {
++	if (tsfSynth == nullptr || currentMessage == nullptr) {
+ 		return;
+ 	}
+ 
+@@ -124,6 +124,10 @@ int midi::music_stop()
+ 
+ #ifdef MUSIC_SDL
+ 	return Mix_HaltMusic();
++#elif defined(MUSIC_TSF)
++	currentMessage = nullptr;
++	if (tsfSynth) tsf_reset(tsfSynth);
++	return 0;
+ #else
+ 	return 0;
+ #endif
+diff --git a/SpaceCadetPinball/options.cpp b/SpaceCadetPinball/options.cpp
+index 99704d2..2bdb4ff 100644
+--- a/SpaceCadetPinball/options.cpp
++++ b/SpaceCadetPinball/options.cpp
+@@ -178,13 +178,14 @@ void options::toggle(Menu1 uIDCheckItem)
+ 		newValue = Options.Sounds == 0;
+ 		Options.Sounds = Options.Sounds == 0;
+ 		Sound::Enable(0, 7, newValue);
++		if (!newValue) Mix_HaltChannel(-1);
+ 		return;
+ 	case Menu1::Music:
+ 		newValue = Options.Music == 0;
+ 		Options.Music = Options.Music == 0;
+ 		if (!newValue)
+ 			midi::music_stop();
+-		else
++		else if (!winmain::single_step)
+ 			midi::play_pb_theme(0);
+ 		return;
+ 	case Menu1::Full_Screen:
+diff --git a/SpaceCadetPinball/web.cpp b/SpaceCadetPinball/web.cpp
+new file mode 100644
+index 0000000..28bca20
+--- /dev/null
++++ b/SpaceCadetPinball/web.cpp
+@@ -0,0 +1,106 @@
++#include "pch.h"
++#include <emscripten.h>
++#include "winmain.h"
++#include "options.h"
++#include "pb.h"
++#include "midi.h"
++#include "TPinballTable.h"
++#include "TPlunger.h"
++#include "TBall.h"
++
++// Keep the web menu and the game in sync even when the game changes mode by itself.
++extern "C" {
++EMSCRIPTEN_KEEPALIVE int xp_state()
++{
++    if (!pb::MainTable) return 0;
++    auto& opt = options::Options;
++    return (winmain::single_step ? 1 : 0) | (opt.Sounds ? 2 : 0) | (opt.Music ? 4 : 0)
++        | (winmain::DemoActive ? 8 : 0) | (winmain::LaunchBallEnabled ? 16 : 0)
++        | (winmain::HighScoresEnabled ? 32 : 0) | (opt.Players << 8);
++}
++EMSCRIPTEN_KEEPALIVE int xp_time() { return pb::time_ticks; }
++EMSCRIPTEN_KEEPALIVE int xp_score() { return pb::MainTable->CurScore; }
++EMSCRIPTEN_KEEPALIVE int xp_player() { return pb::MainTable->CurrentPlayer + 1; }
++EMSCRIPTEN_KEEPALIVE int xp_players() { return pb::MainTable->PlayerCount; }
++EMSCRIPTEN_KEEPALIVE int xp_serving()
++{
++    auto table = pb::MainTable;
++    return table->LightShowTimer || table->Plunger->BallFeedTimer_ || table->Plunger->Settling;
++}
++EMSCRIPTEN_KEEPALIVE int xp_charge() { return static_cast<int>(pb::MainTable->Plunger->Boost); }
++EMSCRIPTEN_KEEPALIVE float xp_speed() { return pb::MainTable->BallList->Get(0)->Speed; }
++
++EMSCRIPTEN_KEEPALIVE void xp_command(int id)
++{
++    auto command = static_cast<Menu1>(id);
++    switch (command)
++    {
++    case Menu1::New_Game:
++        winmain::new_game();
++        break;
++    case Menu1::Launch_Ball:
++        if (winmain::LaunchBallEnabled) {
++            winmain::end_pause();
++            pb::launch_ball();
++        }
++        break;
++    case Menu1::Pause_Resume_Game:
++        winmain::pause();
++        break;
++    case Menu1::Demo:
++        winmain::end_pause();
++        pb::toggle_demo();
++        break;
++    case Menu1::Sounds:
++    case Menu1::Music:
++        options::toggle(command);
++        break;
++    case Menu1::OnePlayer:
++    case Menu1::TwoPlayers:
++    case Menu1::ThreePlayers:
++    case Menu1::FourPlayers:
++        options::toggle(command);
++        // F2 during the light show normally skips it instead of applying a new count.
++        if (pb::MainTable->LightShowTimer) pb::reset_table();
++        winmain::new_game();
++        break;
++    default:
++        break;
++    }
++}
++
++EMSCRIPTEN_KEEPALIVE void xp_control(int action, int down)
++{
++    auto& opt = options::Options;
++    const int keys[] = {opt.LeftFlipperKey, opt.RightFlipperKey, opt.PlungerKey,
++        opt.LeftTableBumpKey, opt.RightTableBumpKey, opt.BottomTableBumpKey};
++    if (action < 0 || action >= 6) return;
++    if (down) pb::keydown(keys[action]);
++    else pb::keyup(keys[action]);
++}
++
++EMSCRIPTEN_KEEPALIVE int xp_best(int row)
++{
++    return row >= 0 && row < 5 ? pb::highscore_table[row].Score : -1;
++}
++EMSCRIPTEN_KEEPALIVE const char* xp_name(int row)
++{
++    return row >= 0 && row < 5 ? pb::highscore_table[row].Name : "";
++}
++EMSCRIPTEN_KEEPALIVE int xp_rank(int score)
++{
++    return high_score::get_score_position(pb::highscore_table, score);
++}
++EMSCRIPTEN_KEEPALIVE void xp_add_score(int score, const char* name)
++{
++    int pos = xp_rank(score);
++    if (pos < 0 || !name || strlen(name) > 31) return;
++    char copy[32]{};
++    strcpy(copy, name);
++    high_score::place_new_score_into(pb::highscore_table, score, copy, pos);
++}
++EMSCRIPTEN_KEEPALIVE void xp_clear_scores()
++{
++    high_score::clear_table(pb::highscore_table);
++}
++}
+diff --git a/SpaceCadetPinball/winmain.cpp b/SpaceCadetPinball/winmain.cpp
+index 4f78055..1670c5f 100644
+--- a/SpaceCadetPinball/winmain.cpp
++++ b/SpaceCadetPinball/winmain.cpp
+@@ -53,16 +53,10 @@ static bool loop_stop = false;
+ void run_loop(std::function<void()> fn)
+ {
+ #ifdef __EMSCRIPTEN__
+-	emscripten_set_main_loop_arg([](void *arg)
+-								 {
+-									 auto *fn_ptr = (std::function<void()> *)arg;
+-									 if (!loop_stop && fn_ptr != nullptr)
+-									 {
+-										 auto &fn = *fn_ptr;
+-										 fn();
+-									 }
+-								 },
+-								 (void *)&fn, 60, 1);
++	// The callback outlives this stack frame in the browser.
++	static std::function<void()> tick;
++	tick = std::move(fn);
++	emscripten_set_main_loop([] { if (!loop_stop) tick(); }, 60, 1);
+ #else
+ 	while (!loop_stop)
+ 	{
+@@ -80,6 +74,7 @@ int winmain::WinMain(LPCSTR lpCmdLine)
+ 
+ 	// SDL init
+ 	SDL_SetMainReady();
++	SDL_SetHint(SDL_HINT_EMSCRIPTEN_KEYBOARD_ELEMENT, "#canvas");
+ 	if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO | SDL_INIT_TIMER | SDL_INIT_EVENTS) < 0)
+ 	{
+ 		SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Could not initialize SDL2", SDL_GetError(), nullptr);
+@@ -109,8 +104,8 @@ int winmain::WinMain(LPCSTR lpCmdLine)
+ 	SDL_Window *window = SDL_CreateWindow(
+ 		pinball::get_rc_string(38, 0),
+ 		SDL_WINDOWPOS_UNDEFINED, SDL_WINDOWPOS_UNDEFINED,
+-		600, 440,
+-		SDL_WINDOW_HIDDEN | SDL_WINDOW_RESIZABLE);
++		600, 416,
++		SDL_WINDOW_HIDDEN);
+ 	MainWindow = window;
+ 	if (!window)
+ 	{
+@@ -134,17 +129,14 @@ int winmain::WinMain(LPCSTR lpCmdLine)
+ 	// ImGui init
+ 	IMGUI_CHECKVERSION();
+ 	ImGui::CreateContext();
+-	ImGuiSDL::Initialize(renderer, 0, 0);
++
+ 	ImGui::StyleColorsDark();
+ 	ImGuiIO &io = ImGui::GetIO();
+ 	ImIO = &io;
+ 	// ImGui_ImplSDL2_Init is private, we are not actually using ImGui OpenGl backend
+ 	ImGui_ImplSDL2_InitForOpenGL(window, nullptr);
+ 
+-	auto prefPath = SDL_GetPrefPath(nullptr, "SpaceCadetPinball");
+-	auto iniPath = std::string(prefPath) + "imgui_pb.ini";
+-	io.IniFilename = iniPath.c_str();
+-	SDL_free(prefPath);
++	io.IniFilename = nullptr;
+ 
+ 	// PB init from message handler
+ 	{
+@@ -195,9 +187,8 @@ int winmain::WinMain(LPCSTR lpCmdLine)
+ 
+ 	auto frameStart = Clock::now();
+ 	double frameDuration = TargetFrameTime.count(), UpdateToFrameCounter = 0;
+-	DurationMs sleepRemainder(0);
+ 	auto prevTime = frameStart;
+-	run_loop([&]() {
++	run_loop([=]() mutable {
+ 		if (DispFrameRate)
+ 		{
+ 			auto curTime = Clock::now();
+@@ -280,18 +271,15 @@ int winmain::WinMain(LPCSTR lpCmdLine)
+ 			if (UpdateToFrameCounter >= UpdateToFrameRatio)
+ 			{
+ 				UpdateToFrameCounter -= UpdateToFrameRatio;
+-				ImGui_ImplSDL2_NewFrame();
+-				ImGui::NewFrame();
+-
+-				RenderUi();
+-
+ 				SDL_RenderClear(renderer);
+ 				render::PresentVScreen();
+-
+-				ImGui::Render();
+-				ImGuiSDL::Render(ImGui::GetDrawData());
+-
+ 				SDL_RenderPresent(renderer);
++				static bool ready = false;
++				if (!ready)
++				{
++					ready = true;
++					EM_ASM({ Module["onTableReady"](); });
++				}
+ 				frameCounter++;
+ 			}
+ 
+@@ -303,21 +291,8 @@ int winmain::WinMain(LPCSTR lpCmdLine)
+ 			}
+ 
+ 			auto updateEnd = Clock::now();
+-			auto targetTimeDelta = TargetFrameTime - DurationMs(updateEnd - frameStart) - sleepRemainder;
+-
+-			TimePoint frameEnd;
+-			if (targetTimeDelta > DurationMs::zero())
+-			{
+-				std::this_thread::sleep_for(targetTimeDelta);
+-				frameEnd = Clock::now();
+-				sleepRemainder = DurationMs(frameEnd - updateEnd) - targetTimeDelta;
+-			}
+-			else
+-			{
+-				frameEnd = updateEnd;
+-				sleepRemainder = DurationMs(0);
+-			}
+-
++			// The browser paces the main loop. Never block it with sleep_for.
++			auto frameEnd = updateEnd;
+ 			// Limit duration to 2 * target time
+ 			frameDuration = std::min(frameDuration + DurationMs(frameEnd - frameStart).count(),
+ 			                         2 * TargetFrameTime.count());
+@@ -331,7 +306,6 @@ int winmain::WinMain(LPCSTR lpCmdLine)
+ 	midi::music_shutdown();
+ 	pb::uninit();
+ 	Sound::Close();
+-	ImGuiSDL::Deinitialize();
+ 	ImGui_ImplSDL2_Shutdown();
+ 	SDL_DestroyRenderer(renderer);
+ 	SDL_DestroyWindow(window);
+@@ -542,37 +516,6 @@ void winmain::RenderUi()
+ 
+ int winmain::event_handler(const SDL_Event *event)
+ {
+-	ImGui_ImplSDL2_ProcessEvent(event);
+-
+-	if (ImIO->WantCaptureMouse)
+-	{
+-		if (mouse_down)
+-		{
+-			mouse_down = 0;
+-			SDL_ShowCursor(SDL_ENABLE);
+-			SDL_SetWindowGrab(MainWindow, SDL_FALSE);
+-		}
+-		switch (event->type)
+-		{
+-		case SDL_MOUSEMOTION:
+-		case SDL_MOUSEBUTTONDOWN:
+-		case SDL_MOUSEBUTTONUP:
+-		case SDL_MOUSEWHEEL:
+-			return 1;
+-		default:;
+-		}
+-	}
+-	if (ImIO->WantCaptureKeyboard)
+-	{
+-		switch (event->type)
+-		{
+-		case SDL_KEYDOWN:
+-		case SDL_KEYUP:
+-			return 1;
+-		default:;
+-		}
+-	}
+-
+ 	switch (event->type)
+ 	{
+ 	case SDL_QUIT:
+@@ -699,7 +642,7 @@ int winmain::event_handler(const SDL_Event *event)
+ 		case SDL_WINDOWEVENT_TAKE_FOCUS:
+ 		case SDL_WINDOWEVENT_SHOWN:
+ 			activated = 1;
+-			Sound::Activate();
++			if (!single_step) Sound::Activate();
+ 			if (options::Options.Music && !single_step)
+ 				midi::play_pb_theme(0);
+ 			no_time_loss = 1;

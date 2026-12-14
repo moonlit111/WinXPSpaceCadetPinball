@@ -1,19 +1,21 @@
 3D Pinball for Windows - Space Cadet
-====================================
+Original game by Cinematronics and Microsoft.
 
-This web build uses the MIT-licensed SpaceCadetPinball reverse-engineered
-source port by Andrey Muzychenko and contributors.
-
-Project source:
+This site uses the MIT-licensed SpaceCadetPinball reverse-engineered source
+port by Andrey Muzychenko and contributors.
 https://github.com/k4zmu2a/SpaceCadetPinball
+See SpaceCadetPinball-LICENSE.txt and alula-LICENSE.txt.
 
-WebAssembly build used by this page:
-https://github.com/alula/SpaceCadetPinball/tree/gh-pages
+WebAssembly engine based on alula's port at commit
+0bc12d3ca97a30a61e1e325cfde1eeec379bb9b9, rebuilt with engine/xp-web.patch.
+https://github.com/alula/SpaceCadetPinball
 
-The visual, sound, and table data package is distributed as part of that
-upstream web build. This page adds a Windows XP Luna-style shell and input
-hints around the original runtime.
+The existing SpaceCadetPinball.data package is unchanged from
+https://github.com/alula/SpaceCadetPinball/tree/a93547299a2ed7bd602630c0be3a43648e25a886
+SHA-256 53eea8defa123fc74d602fb89fea87afdaedd93ab8d106f46c75130ce5afd902
+The game data and artwork are separate from the MIT-licensed source code.
 
-The source archive supplied with this project is represented under
-assets/source/. It includes the original project icons, splash bitmap,
-PB_MSGFT.bin data, macOS icon, and screenshots.
+assets/source contains the icons, splash bitmap, PB_MSGFT.bin and screenshots
+from the supplied SpaceCadetPinball source archive.
+The Windows XP title bar buttons are from the author's Spider Solitaire page.
+https://github.com/moonlit111/WinXPThemeSpiderSolitaire
